@@ -26,14 +26,14 @@ body { overflow:hidden; background:#000; font-family:'Courier New',monospace; to
 canvas { display:block; touch-action:none; }
 
 #hud { position:fixed; inset:0; pointer-events:none; color:#ccc; }
-#timer  { position:absolute; top:18px; left:50%; transform:translateX(-50%); font-size:17px; color:#888; letter-spacing:2px; }
+#timer  { position:absolute; top:10px; left:50%; transform:translateX(-50%); font-size:17px; color:#eee; letter-spacing:2px; text-shadow:0 1px 4px black; }
 #notes  { position:absolute; top:18px; left:22px; font-size:14px; color:#ffcc44; letter-spacing:2px; }
 
 #det-wrap {
-  position:absolute; top:50px; left:50%; transform:translateX(-50%);
-  width:180px; text-align:center;
+  position:absolute; top:34px; left:50%; transform:translateX(-50%);
+  width:158px; text-align:center; padding:5px 12px; background:rgba(5,12,18,.77); border-radius:5px;
 }
-#det-label  { font-size:10px; color:#555; letter-spacing:3px; margin-bottom:4px; }
+#det-label  { font-size:10px; color:#bcc5cd; letter-spacing:3px; margin-bottom:4px; }
 #det-track  { width:100%; height:6px; background:rgba(255,255,255,0.08); border-radius:4px; }
 #det-fill   { height:100%; width:0; border-radius:4px; background:#aa2200; }
 #det-status { font-size:11px; color:#555; letter-spacing:4px; margin-top:5px; }
@@ -613,6 +613,97 @@ function makeGround() {
   ground.rotation.x=-Math.PI/2;scene.add(ground);
 }
 
+// The four center blocks share a pedestrian square.
+const paving = paintedMap(1024,c=>{
+  for(let x=0;x<1024;x+=32) for(let y=0;y<1024;y+=32){
+    const shade=104+Math.random()*23;
+    c.fillStyle='rgb('+shade+','+shade+','+(shade+3)+')';
+    c.fillRect(x,y,32,32);
+    c.strokeStyle='#55565b';c.strokeRect(x,y,32,32);
+  }
+  c.translate(512,512);
+  c.strokeStyle='#49474a';c.lineWidth=19;c.strokeRect(-482,-482,964,964);
+  for(const radius of [162,192,345]){
+    c.beginPath();c.arc(0,0,radius,0,Math.PI*2);c.stroke();
+  }
+  c.fillStyle='#ae9260';
+  for(let i=0;i<8;i++){
+    c.rotate(Math.PI/4);
+    c.beginPath();c.moveTo(-19,206);c.lineTo(0,i%2?323:276);c.lineTo(19,206);c.fill();
+  }
+  weather(c,1024,35);
+});
+const clockFace=paintedMap(256,c=>{
+  c.translate(128,128);
+  c.fillStyle='#ffdf94';c.fillRect(-128,-128,256,256);
+  c.fillStyle='#241f22';
+  for(let i=0;i<60;i++){
+    c.fillRect(-2,99,4,20);
+    if(i%5===0)c.fillRect(-5,80,10,38);
+    c.rotate(Math.PI/30);
+  }
+  c.rotate(-.95);c.fillRect(-6,-76,12,82);
+  c.rotate(2);c.fillRect(-4,-96,8,105);
+});
+
+const plaque=paintedMap(256,c=>{
+  c.fillStyle='#242829';c.fillRect(0,0,256,256);
+  c.strokeStyle=c.fillStyle='#dbb576';c.lineWidth=4;c.strokeRect(9,9,238,238);
+  c.textAlign='center';c.font='bold 48px serif';c.fillText('TOWN',128,91);c.fillText('SQUARE',128,147);
+  c.fillRect(73,170,110,3);c.font='28px serif';c.fillText('1892',128,215);
+});
+
+function makeSquare(box,obstacle,shade,pools,glow,lamp){
+  const plaza=new THREE.Mesh(new THREE.PlaneGeometry(32,32),new THREE.MeshLambertMaterial({map:paving}));
+  plaza.rotation.x=-Math.PI/2;plaza.position.y=.008;roundWorld.add(plaza);
+  const stone=0xbba58b,slate=0x343941,trim=0xd5c39e;
+  obstacle(0,0,4.6,4.6,10);
+  shade.push({x:0,y:.015,z:0,w:10,h:1,d:10,color:0});
+  const tower=new THREE.Mesh(new THREE.BoxGeometry(3.25,8.4,3.25),new THREE.MeshLambertMaterial({color:stone}));
+  tower.position.y=4.2;roundWorld.add(tower);buildingMeshes.push(tower);
+  for(const [y,w,h,col] of [[.18,4.6,.36,slate],[.52,4.1,.35,stone],[1,3.8,.64,slate],[1.4,3.95,.18,trim],[5.15,3.65,.22,trim],[5.43,3.95,.34,slate],[8.4,3.8,.28,trim],[8.65,4.2,.22,slate]])
+    box(0,y,0,w,h,w,col);
+  const roof=new THREE.Mesh(new THREE.ConeGeometry(3,2.5,4),new THREE.MeshLambertMaterial({color:0x334f50}));
+  roof.rotation.y=Math.PI/4;roof.position.y=10;roundWorld.add(roof);
+  box(0,11.48,0,.09,1.1,.09,trim);
+  const faceMat=new THREE.MeshBasicMaterial({map:clockFace});
+  const signMat=new THREE.MeshBasicMaterial({map:plaque});
+  const rimMat=new THREE.MeshLambertMaterial({color:slate});
+  for(let i=0;i<4;i++){
+    const a=i*Math.PI/2,dx=Math.sin(a),dz=Math.cos(a);
+    for(const rim of [true,false]){
+      const face=new THREE.Mesh(new THREE.CircleGeometry(rim?1.29:1.1,32),rim?rimMat:faceMat);
+      const offset=rim?1.64:1.66;
+      face.rotation.y=a;face.position.set(dx*offset,7,dz*offset);roundWorld.add(face);
+    }
+    box(dx*1.63,3.26,dz*1.63,i%2 ? .08:1.95,3.1,i%2 ? 1.95:.08,slate);
+    const sign=new THREE.Mesh(new THREE.PlaneGeometry(1.74,1.74),signMat);
+    sign.rotation.y=a;sign.position.set(dx*1.69,3.26,dz*1.69);roundWorld.add(sign);
+    for(const side of [-1,1]) box(dx*1.64+dz*side*1.29,3.26,dz*1.64+dx*side*1.29,.29,3.65,.29,trim);
+  }
+  for(const sx of [-1,1]) for(const sz of [-1,1]){
+    const x=sx*8,z=sz*9;
+    box(x,.51,z,3,.15,.74,0x805336);
+    for(const j of [-1,1]){
+      box(x+j*1.18,.32,z,.14,.64,.7,slate);
+      box(x+j*1.18,.83,z+sz*.33,.12,.78,.12,slate);
+      box(x,.95+j*.14,z+sz*.33,3,.2,.1,0x855834);
+    }
+    obstacle(x,z,3,.8,1.2);
+    shade.push({x,y:.015,z,w:5,h:1,d:2.4,color:0});
+    const lx=6*sx,lz=6*sz;
+    box(lx,2,lz,.16,4,.16,slate);box(lx,.42,lz,.42,.84,.42,slate);
+    box(lx,4.53,lz,.7,.14,.7,slate);
+    obstacle(lx,lz,.4,.4,4.6);
+    const bulb=new THREE.Mesh(new THREE.BoxGeometry(.43,.59,.43),lamp);
+    bulb.position.set(lx,4.16,lz);roundWorld.add(bulb);
+    const sprite=new THREE.Sprite(glow);sprite.scale.set(3,3,1);sprite.position.copy(bulb.position);roundWorld.add(sprite);
+    const light=new THREE.PointLight(0xffae60,2.7,13);
+    light.position.copy(bulb.position);roundWorld.add(light);
+    pools.push({x:lx,y:.023,z:lz,w:10,h:1,d:10,color:0xffab53});
+  }
+}
+
 function generateBuildings() {
   buildingData.length=0; buildingMeshes.length=0;
   const boxes=[], tires=[], wires=[], shade=[], pools=[];
@@ -621,8 +712,10 @@ function generateBuildings() {
   const walls=[0xd0d3d6,0xa09991,0xaca4a1,0x929eab].map(color=>new THREE.MeshLambertMaterial({map:facade,color}));
   const glow=new THREE.SpriteMaterial({map:halo,color:0xffb354,transparent:true,opacity:.65,depthWrite:false,blending:THREE.AdditiveBlending});
   const lamp=new THREE.MeshBasicMaterial({color:0xffe2ad});
+  makeSquare(box,obstacle,shade,pools,glow,lamp);
   for(let x=-70;x<=70;x+=20) for(let z=-70;z<=70;z+=20){
-    const occupied=Math.random()<.83 || (Math.abs(x)===10 && Math.abs(z)===10);
+    if(Math.abs(x)===10 && Math.abs(z)===10) continue;
+    const occupied=Math.random()<.83;
     if(occupied){
       const w=8+Math.random()*2.5,d=8+Math.random()*2.5,h=3.35*(2+Math.floor(Math.random()*4));
       const geo=new THREE.BoxGeometry(w,h,d);
@@ -672,14 +765,10 @@ function generateBuildings() {
     bulb.position.set(lx-1.45,5.78,lz);roundWorld.add(bulb);
     const sprite=new THREE.Sprite(glow);sprite.scale.set(3,3,1);sprite.position.copy(bulb.position);roundWorld.add(sprite);
     pools.push({x:lx-1.45,y:.022,z:lz,w:10,h:1,d:12,color:0xffab53});
-    if(Math.abs(x)===10 && Math.abs(z)===10){
-      const light=new THREE.PointLight(0xffa353,2.7,13);
-      light.position.set(lx-1.45,5.45,lz);roundWorld.add(light);
-    }
     if(x%40===-10 || x%40===30){
       const px=x+5.9;
       box(px,4.5,z,.25,9,.25,0x56483d);box(px,8.6,z,2.5,.16,.14,0x574b43);
-      if(z<70) for(const side of [-1,1]) for(let j=0;j<10;j++){
+      if(z<70 && !(x===-10 && z===-30)) for(const side of [-1,1]) for(let j=0;j<10;j++){
         for(const t of [j/10,(j+1)/10]) wires.push(px+side,8.65-3*t*(1-t),z+20*t);
       }
     }
@@ -905,16 +994,129 @@ function tryMove(pos, dx, dz, r) {
 }
 
 // ── Siren steering ─────────────────────────────────────────────
-function sirenSteer(pos, targetX, targetZ, speed, dt) {
-  const dx = targetX-pos.x, dz = targetZ-pos.z, dist = Math.hypot(dx,dz);
-  if (dist < 0.5) return;
-  const nx = dx/dist, nz = dz/dist, step = speed*dt;
-  if (!blockPos(pos.x+nx*step*3, pos.z+nz*step*3, SH_R)) { pos.x+=nx*step; pos.z+=nz*step; return; }
-  for (const a of [0.45,-0.45,0.9,-0.9,1.35,-1.35,Math.PI]) {
-    const cos=Math.cos(a), sin=Math.sin(a), rx=nx*cos-nz*sin, rz=nx*sin+nz*cos;
-    if (!blockPos(pos.x+rx*step*3, pos.z+rz*step*3, SH_R)) { pos.x+=rx*step; pos.z+=rz*step; return; }
+// Two-unit navigation cells. Rebuild once after placing the town's obstacles.
+const gridSide=89, gridSize=gridSide*gridSide;
+const openCell=new Uint8Array(gridSize), parentCell=new Int16Array(gridSize), queue=new Int16Array(gridSize);
+const cellX=i=>2*(i%gridSide)-88,cellZ=i=>2*Math.floor(i/gridSide)-88;
+function buildNavigation(){
+  for(let i=0;i<gridSize;i++) openCell[i]=!blockPos(cellX(i),cellZ(i),SH_R);
+}
+
+// Check a segment against obstacle footprints expanded by the mover's radius.
+function clearPath(a,b,r){
+  const dx=b.x-a.x,dz=b.z-a.z;
+  for(const o of buildingData){
+    const w=o.w/2+r,d=o.d/2+r;
+    const x=o.x-a.x,z=o.z-a.z;
+    if(Math.abs(x-dx*.5)>w+Math.abs(dx*.5) || Math.abs(z-dz*.5)>d+Math.abs(dz*.5)) continue;
+    if(Math.abs(dx*z-dz*x)<=w*Math.abs(dz)+d*Math.abs(dx)) return false;
   }
-  pos.x+=nx*step*0.25; pos.z+=nz*step*0.25;
+  return true;
+}
+
+function routeTo(pos,target){
+  const center=Math.round((pos.x+88)/2)+gridSide*Math.round((pos.z+88)/2);
+  let start=-1,nearest=Infinity;
+  for(let j=-2;j<=2;j++)for(let k=-2;k<=2;k++){
+    const i=center+j*gridSide+k;
+    if(!openCell[i]) continue;
+    const p={x:cellX(i),z:cellZ(i)};
+    const d=(p.x-pos.x)**2+(p.z-pos.z)**2;
+    if(d<nearest && clearPath(pos,p,SH_R-.001)){nearest=d;start=i;}
+  }
+  if(start<0) return [];
+  // Find the closest reachable cell even if the player fits into a smaller gap.
+  let head=0,tail=0,best=start;
+  nearest=Infinity;parentCell.fill(-1);parentCell[start]=start;queue[tail++]=start;
+  while(head<tail){
+    const i=queue[head++],x=cellX(i),z=cellZ(i);
+    const d=(target.x-x)**2+(target.z-z)**2;
+    if(d<nearest){nearest=d;best=i;}
+    if(d<=2) break;
+    for(const next of [i-1,i+1,i-gridSide,i+gridSide]){
+      if(!openCell[next] || parentCell[next]!==-1 || Math.abs(cellX(next)-x)>2) continue;
+      parentCell[next]=i;queue[tail++]=next;
+    }
+  }
+  const route=[];
+  for(let i=best;;i=parentCell[i]){
+    route.push({x:cellX(i),z:cellZ(i)});
+    if(i===start) break;
+  }
+  return route;
+}
+
+function navigate(s,target,speed,dt){
+  s.repath-=dt;
+  let goal=target;
+  if(!clearPath(s.pos,target,SH_R)){
+    if(s.repath<=0 || s.routeTarget!==target){
+      s.route=routeTo(s.pos,target);s.repath=.65;s.routeTarget=target;
+    }
+    const path=s.route;
+    while(path.length>1 && clearPath(s.pos,path[path.length-2],SH_R)) path.pop();
+    if(!path.length) return;
+    goal=path[path.length-1];
+  } else s.repath=0;
+  const dx=goal.x-s.pos.x,dz=goal.z-s.pos.z,d=Math.hypot(dx,dz);
+  if(d<.01) return;
+  const step=Math.min(1,speed*dt/d);
+  tryMove(s.pos,dx*step,dz*step,SH_R);
+}
+
+function investigate(s,x,z){
+  s.lastKnown.x=x;s.lastKnown.z=z;s.search=null;
+  s.state='alert';s.alertTimer=ALERT_DUR;
+}
+
+function searchNearby(s){
+  for(let i=0;i<16;i++){
+    const angle=Math.random()*Math.PI*2,r=6+Math.random()*8;
+    const x=s.lastKnown.x+r*Math.cos(angle),z=s.lastKnown.z+r*Math.sin(angle);
+    if(Math.max(Math.abs(x),Math.abs(z))<88 && !blockPos(x,z,SH_R)) return {x,z};
+  }
+  return s.lastKnown;
+}
+
+function updateSiren(s,dist,runningNoise,dt){
+  const range=s.state==='patrol'?VIS_PATROL:s.state==='alert'?VIS_ALERT:VIS_CHASE;
+  const hearing=s.state==='patrol'?AUD_PATROL:AUD_ALERT;
+  const seen=dist<range && hasLOS(s.pos.x,18,s.pos.z,playerPos.x,1.7,playerPos.z);
+  const heard=runningNoise && dist<hearing;
+  if(seen){
+    s.detection=Math.min(100,s.detection+dt*(dist<7?DET_FILL_CLOSE:DET_FILL_BASE));
+    if(s.state!=='chase' && s.detection>=100){
+      s.state='chase';playAlert();
+    }
+    if(s.state==='chase'){
+      s.lastKnown.x=playerPos.x;s.lastKnown.z=playerPos.z;s.escapeTimer=ESCAPE_DUR;
+    } else investigate(s,playerPos.x,playerPos.z);
+  } else {
+    s.detection=Math.max(0,s.detection-DET_DRAIN*dt);
+    if(heard){
+      // Sound reveals a rough location, never a confirmed sighting.
+      investigate(s,Math.round(playerPos.x/3)*3,Math.round(playerPos.z/3)*3);
+      s.detection=Math.max(s.detection,25);
+    } else if(s.state==='chase'){
+      s.escapeTimer-=dt;
+      if(s.escapeTimer<=0 || Math.hypot(s.pos.x-s.lastKnown.x,s.pos.z-s.lastKnown.z)<2)
+        investigate(s,s.lastKnown.x,s.lastKnown.z);
+    } else if(s.state==='alert'){
+      s.alertTimer-=dt;
+      if(s.alertTimer<=0){
+        s.state='patrol';s.wp=randomWaypoint();s.search=null;
+      } else {
+        const aim=s.search || s.lastKnown;
+        if(Math.hypot(s.pos.x-aim.x,s.pos.z-aim.z)<2.4 || (!s.search && s.alertTimer<5))
+          s.search=searchNearby(s);
+      }
+    }
+  }
+  if(s.state==='patrol'){
+    if(Math.hypot(s.pos.x-s.wp.x,s.pos.z-s.wp.z)<3) s.wp=randomWaypoint();
+    navigate(s,s.wp,SH_PATROL_SPEED,dt);
+  } else if(s.state==='chase') navigate(s,s.lastKnown,SH_CHASE_SPEED,dt);
+  else navigate(s,s.search || s.lastKnown,SH_ALERT_SPEED,dt);
 }
 
 // ── Touch Input ────────────────────────────────────────────────
@@ -1097,12 +1299,12 @@ function randomWaypoint() {
     const x = (Math.random()-0.5)*150, z = (Math.random()-0.5)*150;
     if (!blockPos(x, z, SH_R+0.5)) return { x, z };
   }
-  return { x: 0, z: 0 };
+  return { x: 0, z: 12 };
 }
 
 function makeSirenState(x, z, flickOffset) {
   return { pos:{x,z}, mesh:null, state:'patrol', wp:randomWaypoint(),
-    lastKnown:{x:0,z:0}, alertTimer:0, escapeTimer:0, wasInChase:false, flickT:flickOffset };
+    lastKnown:{x:0,z:0}, alertTimer:0, escapeTimer:0, detection:0, search:null, route:[], repath:0, flickT:flickOffset };
 }
 
 function findBlinkTarget() {
@@ -1129,43 +1331,15 @@ function doPlayerBlink() {
   detMeter = 0;
   sirens.forEach(s => {
     if (s.state === 'chase') { s.state = 'alert'; s.alertTimer = ALERT_DUR; }
-    s.wasInChase = false;
+    s.detection=0; s.search=null;
   });
 }
 
 function dispatchSirensOnPickup(pickedX, pickedZ) {
-  const remaining = gemData.filter(n => !n.collected);
-  const sorted = sirens.slice().sort((a,b) =>
-    Math.hypot(a.pos.x-pickedX, a.pos.z-pickedZ) - Math.hypot(b.pos.x-pickedX, b.pos.z-pickedZ));
-  const rushCount = Math.max(1, Math.ceil(sorted.length*0.4));
-  const guardCount = sorted.length - rushCount;
-  for (let r = 0; r < rushCount; r++) {
-    const s = sorted[r]; s.lastKnown.x = pickedX; s.lastKnown.z = pickedZ;
-    if (s.state==='patrol') { s.state='alert'; s.alertTimer=ALERT_DUR*2.5; }
-    else if (s.state==='alert') s.alertTimer = Math.max(s.alertTimer, ALERT_DUR*2.5);
-  }
-  if (remaining.length > 0) {
-    const claimed = new Set();
-    const guardees = sorted.slice(rushCount).map(gs => {
-      let best=null, bestDist=Infinity;
-      for (const n of remaining) {
-        const key=`${n.x},${n.z}`; if (claimed.has(key)) continue;
-        const d=Math.hypot(gs.pos.x-n.x, gs.pos.z-n.z); if (d<bestDist) { bestDist=d; best=n; }
-      }
-      if (best) claimed.add(`${best.x},${best.z}`); return best;
-    });
-    for (let g = 0; g < guardCount; g++) {
-      const s = sorted[rushCount+g];
-      const target = guardees[g] || remaining[g % remaining.length];
-      s.lastKnown.x=target.x; s.lastKnown.z=target.z;
-      if (s.state==='patrol') { s.state='alert'; s.alertTimer=ALERT_DUR*3; }
-      else if (s.state==='alert') s.alertTimer = Math.max(s.alertTimer, ALERT_DUR*3);
-    }
-  } else {
-    for (let g = 0; g < guardCount; g++) {
-      const s = sorted[rushCount+g]; s.lastKnown.x=pickedX; s.lastKnown.z=pickedZ;
-      if (s.state==='patrol') { s.state='alert'; s.alertTimer=ALERT_DUR*2; }
-    }
+  // A pickup rings out farther than footsteps, but only nearby patrols hear it.
+  for(const s of sirens){
+    if(paraTimer<=0 && s.state!=='chase' && Math.hypot(s.pos.x-pickedX,s.pos.z-pickedZ)<36)
+      investigate(s,pickedX,pickedZ);
   }
 }
 
@@ -1175,9 +1349,9 @@ function initGame() {
   roundWorld.clear();
   sirens.length = 0;
   paraTimer = 0;
-  generateBuildings(); placeGems(); placeParaGem();
-  playerPos = { x:0, z:0 };
-  playerMesh = makePlayerMesh(); playerMesh.position.set(0,0,0); roundWorld.add(playerMesh);
+  generateBuildings(); buildNavigation(); placeGems(); placeParaGem();
+  playerPos = { x:0, z:-11 };
+  playerMesh = makePlayerMesh(); playerMesh.position.set(0,0,-11); roundWorld.add(playerMesh);
   const spawnPts = [
     {x:80,z:80},{x:-80,z:80},{x:80,z:-80},{x:-80,z:-80},
     {x:0,z:80},{x:80,z:0},{x:-80,z:0},{x:0,z:-80},
@@ -1188,10 +1362,10 @@ function initGame() {
     s.mesh = makeSirenHead(); s.mesh.position.set(sp.x, 0, sp.z); roundWorld.add(s.mesh); sirens.push(s);
   });
   detMeter=0; gemsCollected=0; paraGemsCollected=0; survivalTime=0; shakeAmt=0; heartTimer=0;
-  camYaw=0; camPitch=.22; velocityX=velocityZ=stride=walkT=0; blinkCooldown=0; blinkAvail=false;
+  camYaw=0; camPitch=.14; velocityX=velocityZ=stride=walkT=0; blinkCooldown=0; blinkAvail=false;
   isSprinting=false; sprintBtn.classList.remove('active');
   stopWinSong();
-  camera.position.set(0, 5, -8); camera.fov=72; camera.updateProjectionMatrix();
+  camera.position.set(0, 2.45, -18.5); camera.lookAt(0,1.4,-11); camera.fov=72; camera.updateProjectionMatrix();
 }
 
 // ── Update ─────────────────────────────────────────────────────
@@ -1229,49 +1403,21 @@ function update(now, dt) {
   playerMesh.position.z = playerPos.z;
 
   // ── All Siren Heads ──
-  let worstState='patrol', minDist=Infinity, maxDetContrib=0;
+  let worstState='patrol', minDist=Infinity;
+  detMeter=0;
   const isRunning = isSprinting && moving;
 
   for (const s of sirens) {
     const dist = Math.hypot(playerPos.x-s.pos.x, playerPos.z-s.pos.z);
     if (dist < minDist) minDist = dist;
-    const visRange = s.state==='patrol'?VIS_PATROL:s.state==='alert'?VIS_ALERT:VIS_CHASE;
-    const audRange = s.state==='patrol'?AUD_PATROL:AUD_ALERT;
-    const inVis = dist < visRange;
-    const inAud = dist < audRange && isRunning;
-    const los = inVis && hasLOS(s.pos.x,18,s.pos.z, playerPos.x,1.7,playerPos.z);
-    let contrib = 0;
-    if (los)      contrib = dist<7 ? DET_FILL_CLOSE : DET_FILL_BASE;
-    else if (inAud) contrib = 22;
-    if (contrib > maxDetContrib) maxDetContrib = contrib;
-    if (los||inAud) { s.lastKnown.x=playerPos.x; s.lastKnown.z=playerPos.z; }
-    if (detMeter>=100 && s.state!=='chase') {
-      s.state='chase'; s.escapeTimer=ESCAPE_DUR;
-      if (!s.wasInChase) { playAlert(); s.wasInChase=true; }
-    }
-    if (paraTimer > 0) {
-      // Frozen — no movement, state timers paused
-    } else if (s.state==='patrol') {
-      s.wasInChase=false;
-      if (Math.hypot(s.pos.x-s.wp.x, s.pos.z-s.wp.z)<3) s.wp=randomWaypoint();
-      if (inAud) { s.state='alert'; s.alertTimer=ALERT_DUR; }
-      sirenSteer(s.pos, s.wp.x, s.wp.z, SH_PATROL_SPEED, dt);
-    } else if (s.state==='alert') {
-      s.alertTimer-=dt;
-      if (s.alertTimer<=0) { s.state='patrol'; s.wp=randomWaypoint(); }
-      if (detMeter>=100) { s.state='chase'; s.escapeTimer=ESCAPE_DUR; playAlert(); s.wasInChase=true; }
-      sirenSteer(s.pos, s.lastKnown.x, s.lastKnown.z, SH_ALERT_SPEED, dt);
-    } else {
-      if (!los) { s.escapeTimer-=dt; if (s.escapeTimer<=0) { s.state='alert'; s.alertTimer=ALERT_DUR; s.wasInChase=false; } }
-      else s.escapeTimer=ESCAPE_DUR;
-      sirenSteer(s.pos, playerPos.x, playerPos.z, SH_CHASE_SPEED, dt);
-    }
+    if(paraTimer<=0) updateSiren(s,dist,isRunning,dt);
+    detMeter=Math.max(detMeter,s.detection);
     if (s.state==='chase') worstState='chase';
     else if (s.state==='alert' && worstState!=='chase') worstState='alert';
 
     // Separation: push away from any siren that is too close
     const SEP_R = 5;
-    for (const o of sirens) {
+    if(paraTimer<=0) for (const o of sirens) {
       if (o === s) continue;
       const sepDx = s.pos.x - o.pos.x, sepDz = s.pos.z - o.pos.z;
       const sepD = Math.hypot(sepDx, sepDz);
@@ -1295,11 +1441,8 @@ function update(now, dt) {
     const lR=s.mesh.getObjectByName('lightRed'), lB=s.mesh.getObjectByName('lightBlue');
     if (lR) lR.material.color.setHex(flickOn?0xff1100:0x220000);
     if (lB) lB.material.color.setHex(flickOn?0x0022ff:0x000022);
-    if (dist < CATCH_DIST && !throwPlaying) { startThrowAnimation(s); return; }
+    if (paraTimer<=0 && dist < CATCH_DIST && !throwPlaying && clearPath(s.pos,playerPos,0)) { startThrowAnimation(s); return; }
   }
-
-  if (maxDetContrib>0) detMeter=Math.min(100, detMeter+maxDetContrib*dt);
-  else                 detMeter=Math.max(0,   detMeter-DET_DRAIN*dt);
 
   // ── Notes ──
   gemMeshes.forEach((m, i) => {
@@ -1373,8 +1516,9 @@ function updateHUD(worstState) {
   document.getElementById('det-fill').style.width = detMeter+'%';
   document.getElementById('det-fill').style.background = worstState==='chase'?'#ff2200':worstState==='alert'?'#ff8800':'#884400';
   const statEl = document.getElementById('det-status');
-  statEl.textContent = worstState==='chase'?'DETECTED':worstState==='alert'?'ALERT':detMeter>5?'SUSPICIOUS':'HIDDEN';
-  statEl.style.color  = worstState==='chase'?'#ff2200':worstState==='alert'?'#ff8800':'#556655';
+  const spotted=sirens.some(s=>s.state==='chase' && s.detection===100);
+  statEl.textContent = paraTimer>0?'FROZEN':spotted?'DETECTED':worstState!=='patrol'?'SEARCHING':detMeter>5?'SUSPICIOUS':'HIDDEN';
+  statEl.style.color = paraTimer>0?'#71ffe1':spotted?'#ff7052':worstState!=='patrol'?'#ffbb55':'#aff2bf';
   const danger = worstState==='chase'?Math.min(0.9,0.4+detMeter/100*0.5):worstState==='alert'?0.2:0;
   document.getElementById('vignette').style.opacity = danger.toFixed(2);
 
@@ -1721,6 +1865,8 @@ function drawMinimap() {
   const wx=x=>MM_SIZE/2+x*sc, wz=z=>MM_SIZE/2+z*sc;
   mmCtx.clearRect(0,0,MM_SIZE,MM_SIZE);
   mmCtx.fillStyle='rgba(5,10,16,0.82)'; mmCtx.fillRect(0,0,MM_SIZE,MM_SIZE);
+  mmCtx.fillStyle='rgba(220,179,103,.32)';
+  mmCtx.fillRect(wx(-16),wz(-16),32*sc,32*sc);
   mmCtx.fillStyle='rgba(80,100,115,0.45)';
   for (const b of buildingData) mmCtx.fillRect(wx(b.x)-b.w*sc/2, wz(b.z)-b.d*sc/2, b.w*sc, b.d*sc);
   for (let i=0;i<gemData.length;i++) {
