@@ -50,7 +50,7 @@ canvas { display:block; touch-action:none; }
   border-radius:50%;
   background:rgba(255,255,255,0.06);
   border:2px solid rgba(255,255,255,0.12);
-  touch-action:none;
+  touch-action:none; -webkit-touch-callout:none;
 }
 #joystick-knob {
   position:absolute; top:50%; left:50%;
@@ -1121,18 +1121,22 @@ const joystickZone = document.getElementById('joystick-zone');
 const joystickKnob = document.getElementById('joystick-knob');
 const JOY_R = 45; // max knob travel in px
 let joyTouchId = null, lookTouchId = null;
+let joyPointerId = null;
 let joyDirX = 0, joyDirZ = 0, joyMag = 0;
 let joyBaseX = 0, joyBaseY = 0, lookLastX = 0, lookLastY = 0;
 
-function releaseJoystick(interrupted) {
+function releaseJoystick() {
+  const id = joyPointerId;
+  joyPointerId = null;
   joyTouchId = null;
   joyDirX = joyDirZ = joyMag = 0;
+  velocityX = velocityZ = stride = 0;
   joystickKnob.style.transform = 'translate(0,0)';
-  if (interrupted) velocityX = velocityZ = stride = 0;
+  if (id !== null && joystickZone.hasPointerCapture(id)) joystickZone.releasePointerCapture(id);
 }
 
 function resetGestures() {
-  releaseJoystick(true);
+  releaseJoystick();
   lookTouchId = null;
 }
 
@@ -1145,7 +1149,7 @@ function reconcileTouches(e) {
     for (const t of e.touches) if (t.identifier === id) return true;
     return false;
   }
-  if (joyTouchId !== null && !active(joyTouchId)) releaseJoystick(e.type !== 'touchend');
+  if (joyTouchId !== null && !active(joyTouchId)) releaseJoystick();
   if (lookTouchId !== null && !active(lookTouchId)) lookTouchId = null;
 }
 for (const type of ['touchstart','touchmove','touchend','touchcancel'])
@@ -1163,15 +1167,45 @@ function moveJoystick(t) {
   joystickKnob.style.transform = `translate(${joyDirX*joyMag*JOY_R}px, ${joyDirZ*joyMag*JOY_R}px)`;
 }
 
+function beginJoystick(t) {
+  const rect = joystickZone.getBoundingClientRect();
+  joyBaseX = rect.left + rect.width / 2;
+  joyBaseY = rect.top + rect.height / 2;
+  moveJoystick(t);
+}
+
+// Keep ownership even when a thumb slides off the pad. Pointer IDs and
+// touch identifiers are separate, so track both release signals independently.
+joystickZone.addEventListener('pointerdown', e => {
+  if (!running || e.pointerType !== 'touch') return;
+  if (joyPointerId !== null) releaseJoystick();
+  try {
+    joystickZone.setPointerCapture(e.pointerId);
+    if (!joystickZone.hasPointerCapture(e.pointerId)) return;
+  } catch {
+    return; // Touch events below still work without capture.
+  }
+  joyPointerId = e.pointerId;
+  joyTouchId = null;
+  beginJoystick(e);
+});
+joystickZone.addEventListener('pointermove', e => {
+  if (e.pointerId !== joyPointerId) return;
+  if (!e.buttons) releaseJoystick();
+  else moveJoystick(e);
+});
+for (const type of ['pointerup','pointercancel','lostpointercapture']) {
+  window.addEventListener(type, e => {
+    if (e.pointerId === joyPointerId) releaseJoystick();
+  }, true);
+}
+
 joystickZone.addEventListener('touchstart', e => {
   e.preventDefault();
   if (!running || joyTouchId !== null) return;
   const t = e.changedTouches[0];
   joyTouchId = t.identifier;
-  const rect = joystickZone.getBoundingClientRect();
-  joyBaseX = rect.left + rect.width / 2;
-  joyBaseY = rect.top + rect.height / 2;
-  moveJoystick(t);
+  if (joyPointerId === null) beginJoystick(t);
 }, { passive:false });
 
 joystickZone.addEventListener('touchmove', e => {
@@ -1387,6 +1421,8 @@ function update(now, dt) {
   blinkCooldown  = Math.max(0, blinkCooldown - dt);
 
   // ── Player movement from joystick ──
+  // Recover even if the browser dropped both the end and capture-loss events.
+  if (joyPointerId !== null && !joystickZone.hasPointerCapture(joyPointerId)) releaseJoystick();
   const speed = isSprinting ? RUN_SPEED : WALK_SPEED;
   let mdx = 0, mdz = 0;
   if (joyMag > 0.08) {
