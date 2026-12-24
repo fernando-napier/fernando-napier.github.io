@@ -355,13 +355,10 @@ const SH_PATROL_SPEED = 3.2;
 const SH_ALERT_SPEED  = 6.8;
 const SH_CHASE_SPEED  = 12.5;
 const SH_R            = 1.8;
-const VIS_PATROL      = 18;
-const VIS_ALERT       = 28;
-const VIS_CHASE       = 50;
+const SQUARE_WIDTH = 32;
+const DETECTION_RANGE = SQUARE_WIDTH;
 const AUD_PATROL      = 10;
 const AUD_ALERT       = 20;
-const DET_FILL_BASE   = 38;
-const DET_FILL_CLOSE  = 90;
 const DET_DRAIN       = 20;
 const ALERT_DUR       = 9;
 const ESCAPE_DUR      = 7;
@@ -654,7 +651,7 @@ const plaque=paintedMap(256,c=>{
 });
 
 function makeSquare(box,obstacle,shade,pools,glow,lamp){
-  const plaza=new THREE.Mesh(new THREE.PlaneGeometry(32,32),new THREE.MeshLambertMaterial({map:paving}));
+  const plaza=new THREE.Mesh(new THREE.PlaneGeometry(SQUARE_WIDTH,SQUARE_WIDTH),new THREE.MeshLambertMaterial({map:paving}));
   plaza.rotation.x=-Math.PI/2;plaza.position.y=.008;roundWorld.add(plaza);
   const stone=0xbba58b,slate=0x343941,trim=0xd5c39e;
   obstacle(0,0,4.6,4.6,10);
@@ -665,6 +662,7 @@ function makeSquare(box,obstacle,shade,pools,glow,lamp){
     box(0,y,0,w,h,w,col);
   const roof=new THREE.Mesh(new THREE.ConeGeometry(3,2.5,4),new THREE.MeshLambertMaterial({color:0x334f50}));
   roof.rotation.y=Math.PI/4;roof.position.y=10;roundWorld.add(roof);
+  buildingMeshes.push(roof);
   box(0,11.48,0,.09,1.1,.09,trim);
   const faceMat=new THREE.MeshBasicMaterial({map:clockFace});
   const signMat=new THREE.MeshBasicMaterial({map:plaque});
@@ -1079,18 +1077,16 @@ function searchNearby(s){
 }
 
 function updateSiren(s,dist,runningNoise,dt){
-  const range=s.state==='patrol'?VIS_PATROL:s.state==='alert'?VIS_ALERT:VIS_CHASE;
   const hearing=s.state==='patrol'?AUD_PATROL:AUD_ALERT;
-  const seen=dist<range && hasLOS(s.pos.x,18,s.pos.z,playerPos.x,1.7,playerPos.z);
+  const seen=dist<=DETECTION_RANGE && hasLOS(s.pos.x,18,s.pos.z,playerPos.x,1.7,playerPos.z);
   const heard=runningNoise && dist<hearing;
   if(seen){
-    s.detection=Math.min(100,s.detection+dt*(dist<7?DET_FILL_CLOSE:DET_FILL_BASE));
-    if(s.state!=='chase' && s.detection>=100){
-      s.state='chase';playAlert();
-    }
-    if(s.state==='chase'){
-      s.lastKnown.x=playerPos.x;s.lastKnown.z=playerPos.z;s.escapeTimer=ESCAPE_DUR;
-    } else investigate(s,playerPos.x,playerPos.z);
+    if(s.state!=='chase') playAlert();
+    s.state='chase';
+    s.detection=100;
+    s.lastKnown.x=playerPos.x;
+    s.lastKnown.z=playerPos.z;
+    s.escapeTimer=ESCAPE_DUR;
   } else {
     s.detection=Math.max(0,s.detection-DET_DRAIN*dt);
     if(heard){
@@ -1124,55 +1120,69 @@ function updateSiren(s,dist,runningNoise,dt){
 const joystickZone = document.getElementById('joystick-zone');
 const joystickKnob = document.getElementById('joystick-knob');
 const JOY_R = 45; // max knob travel in px
-let joyActive = false, joyTouchId = null;
+let joyTouchId = null, lookTouchId = null;
 let joyDirX = 0, joyDirZ = 0, joyMag = 0;
-let joyBaseX = 0, joyBaseY = 0;
+let joyBaseX = 0, joyBaseY = 0, lookLastX = 0, lookLastY = 0;
+
+function releaseJoystick(interrupted) {
+  joyTouchId = null;
+  joyDirX = joyDirZ = joyMag = 0;
+  joystickKnob.style.transform = 'translate(0,0)';
+  if (interrupted) velocityX = velocityZ = stride = 0;
+}
+
+function resetGestures() {
+  releaseJoystick(true);
+  lookTouchId = null;
+}
+
+// On iPad a system gesture can cancel one finger while another stays down.
+// Reconcile against the live list, including when a missed end leaves a reused ID.
+function reconcileTouches(e) {
+  function active(id) {
+    for (const t of e.changedTouches)
+      if (t.identifier === id && e.type !== 'touchmove') return false;
+    for (const t of e.touches) if (t.identifier === id) return true;
+    return false;
+  }
+  if (joyTouchId !== null && !active(joyTouchId)) releaseJoystick(e.type !== 'touchend');
+  if (lookTouchId !== null && !active(lookTouchId)) lookTouchId = null;
+}
+for (const type of ['touchstart','touchmove','touchend','touchcancel'])
+  window.addEventListener(type, reconcileTouches, {capture:true, passive:true});
+for (const type of ['blur','pagehide','orientationchange'])
+  window.addEventListener(type, resetGestures);
+document.addEventListener('visibilitychange', resetGestures);
+
+function moveJoystick(t) {
+  const dx = t.clientX - joyBaseX, dy = t.clientY - joyBaseY;
+  const dist = Math.hypot(dx, dy);
+  joyMag = Math.min(1, dist / JOY_R);
+  joyDirX = dx / (dist || 1);
+  joyDirZ = dy / (dist || 1);
+  joystickKnob.style.transform = `translate(${joyDirX*joyMag*JOY_R}px, ${joyDirZ*joyMag*JOY_R}px)`;
+}
 
 joystickZone.addEventListener('touchstart', e => {
   e.preventDefault();
-  if (joyActive) return;
+  if (!running || joyTouchId !== null) return;
   const t = e.changedTouches[0];
   joyTouchId = t.identifier;
-  joyActive  = true;
   const rect = joystickZone.getBoundingClientRect();
-  joyBaseX = rect.left + rect.width  / 2;
-  joyBaseY = rect.top  + rect.height / 2;
-}, { passive: false });
+  joyBaseX = rect.left + rect.width / 2;
+  joyBaseY = rect.top + rect.height / 2;
+  moveJoystick(t);
+}, { passive:false });
 
-window.addEventListener('touchmove', e => {
-  for (const t of e.changedTouches) {
-    if (t.identifier === joyTouchId) {
-      const dx = t.clientX - joyBaseX, dy = t.clientY - joyBaseY;
-      const dist = Math.hypot(dx, dy);
-      const clamped = Math.min(dist, JOY_R);
-      const ratio   = clamped / dist || 0;
-      const ox = dx * ratio, oy = dy * ratio;
-      joystickKnob.style.transform = `translate(${ox}px, ${oy}px)`;
-      joyMag  = clamped / JOY_R;  // 0..1
-      joyDirX = dx / (dist || 1);
-      joyDirZ = dy / (dist || 1);
-    }
-  }
-}, { passive: true });
+joystickZone.addEventListener('touchmove', e => {
+  e.preventDefault();
+  for (const t of e.changedTouches) if (t.identifier === joyTouchId) moveJoystick(t);
+}, { passive:false });
 
-window.addEventListener('touchend', e => {
-  for (const t of e.changedTouches) {
-    if (t.identifier === joyTouchId) {
-      joyActive = false; joyTouchId = null;
-      joyDirX = 0; joyDirZ = 0; joyMag = 0;
-      joystickKnob.style.transform = 'translate(0,0)';
-    }
-    if (t.identifier === lookTouchId) {
-      lookTouchId = null;
-    }
-  }
-}, { passive: true });
-
-// Look drag — right side of screen
-let lookTouchId = null, lookLastX = 0, lookLastY = 0;
 const joystickRect = () => joystickZone.getBoundingClientRect();
 canvas.addEventListener('touchstart', e => {
   e.preventDefault();
+  if (!running) return;
   for (const t of e.changedTouches) {
     if (t.identifier === joyTouchId) continue;
     // Only start look if not in joystick zone
@@ -1244,6 +1254,7 @@ const pauseMenu = document.getElementById('pause-menu');
 let paused = false;
 
 function openPause() {
+  resetGestures();
   paused = true; running = false;
   pauseMenu.style.display = 'flex';
 }
@@ -1344,12 +1355,13 @@ function dispatchSirensOnPickup(pickedX, pickedZ) {
 }
 
 function initGame() {
+  resetGestures();
   if (activeDanceStop) activeDanceStop();
   disposeMeshes(roundWorld);
   roundWorld.clear();
   sirens.length = 0;
   paraTimer = 0;
-  generateBuildings(); buildNavigation(); placeGems(); placeParaGem();
+  generateBuildings(); roundWorld.updateMatrixWorld(true); buildNavigation(); placeGems(); placeParaGem();
   playerPos = { x:0, z:-11 };
   playerMesh = makePlayerMesh(); playerMesh.position.set(0,0,-11); roundWorld.add(playerMesh);
   const spawnPts = [
@@ -1536,6 +1548,7 @@ function updateHUD(worstState) {
 // ── Throw animation ────────────────────────────────────────────
 let throwPlaying = false;
 function startThrowAnimation(catcher) {
+  resetGestures();
   throwPlaying=true; running=false; playCaught(); silenceSiren();
   const DURATION=2.2; let elapsed=0;
   const startPX=playerPos.x, startPZ=playerPos.z;
@@ -1828,6 +1841,7 @@ function startDanceScreen(reason, dancerCount, onDone) {
 
 // ── End Game ───────────────────────────────────────────────────
 function endGame(reason) {
+  resetGestures();
   running=false;
   joystickZone.style.display='none'; sprintBtn.style.display='none';
   blinkBtn.style.display='none'; pauseBtn.style.display='none';
@@ -1866,7 +1880,7 @@ function drawMinimap() {
   mmCtx.clearRect(0,0,MM_SIZE,MM_SIZE);
   mmCtx.fillStyle='rgba(5,10,16,0.82)'; mmCtx.fillRect(0,0,MM_SIZE,MM_SIZE);
   mmCtx.fillStyle='rgba(220,179,103,.32)';
-  mmCtx.fillRect(wx(-16),wz(-16),32*sc,32*sc);
+  mmCtx.fillRect(wx(-SQUARE_WIDTH/2),wz(-SQUARE_WIDTH/2),SQUARE_WIDTH*sc,SQUARE_WIDTH*sc);
   mmCtx.fillStyle='rgba(80,100,115,0.45)';
   for (const b of buildingData) mmCtx.fillRect(wx(b.x)-b.w*sc/2, wz(b.z)-b.d*sc/2, b.w*sc, b.d*sc);
   for (let i=0;i<gemData.length;i++) {
